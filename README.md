@@ -2,7 +2,7 @@
 
 A free study app for the language of medicine: flashcards with spaced repetition, a word builder, anatomy figures to label, quizzes with matching and typed answers, a timed exam and a searchable glossary.
 
-It is a plain static website with no build step and no tracking. Progress is kept in each visitor's own browser.
+It is a plain static website with no build step and no tracking. Progress is kept in each visitor's own browser, or in their account when they sign in.
 
 ## Put it online with GitHub Pages
 
@@ -18,6 +18,10 @@ The address is then `https://<your user name>.github.io/medical-english/`.
 - `app.js`, `style.css`: the app
 
 Visitors' saved progress depends on the order of questions and labels, so add new ones at the end of their list.
+
+## Sign-in
+
+Google sign-in and saved progress use Firebase (Authentication and Firestore). `config.js` holds the project's public settings, `firestore.rules` the database rules, and `account.js` the code. `vendor/firebase.js` is the Firebase 13.5.1 SDK (Apache License 2.0), bundled with only the parts the site uses.
 
 ## Credits
 

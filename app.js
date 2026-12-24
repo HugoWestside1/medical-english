@@ -45,9 +45,9 @@ const save=()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch{}clearTimeo
 async function push(){
   if(!doc)return;if(busy){again=true;return}
   const s=JSON.stringify(S);if(s===remote)return;
-  busy=true;
-  try{await doc.set({json:s});remote=s;setWhere('Your progress is saved to your account, on every device.')}
-  catch{setWhere('Saving to your account failed. Progress is kept in this browser and will be retried.');setTimeout(push,20000)}
+  const d=doc;busy=true; // the account can change while a save is under way
+  try{await d.set({json:s});if(d!==doc)return;remote=s;setWhere('Your progress is saved to your account, on every device.')}
+  catch{if(d!==doc)return;setWhere('Saving to your account failed. Progress is kept in this browser and will be retried.');setTimeout(push,20000)}
   busy=false;if(again){again=false;push()}
 }
 const setWhere=t=>{where=t;const e=$('#where');if(e)e.textContent=t};
@@ -55,13 +55,41 @@ async function connect(){
   try{
     const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);if(!db||!user)return;
     const id=await user.id();if(!id)return;
-    const d=db.doc('data/users/'+id+'/progress');
-    d.onSnapshot(s=>{
+    follow(db.doc('data/users/'+id+'/progress'));
+  }catch{}
+}
+// keeps S and the saved document d in step; returns the function that stops it
+function follow(d){
+    return d.onSnapshot(s=>{
       if(s.metadata?.fromCache)return;
       if(s.exists){const j=s.data().json;if(j!==remote||!doc){remote=j;try{S=merge(S,JSON.parse(j))}catch{}try{localStorage.setItem(LS,JSON.stringify(S))}catch{}if(view==='today')render()}}
       doc=d;setWhere('Your progress is saved to your account, on every device.');push();
     },()=>setWhere('Your account could not be reached. Progress is kept in this browser.'));
-  }catch{}
+}
+
+/* ---------- sign-in, only on the public site ---------- */
+let A=null,me=null,stop=null,aMsg='',aAsk=false; // A: account.js, me: {id, name, email}
+const OWNER='medical-english-owner',store=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}};
+const forget=()=>{clearTimeout(timer);stop?.();stop=doc=null;busy=again=false;remote='';S=blank();store(LS);store(OWNER);Q=E=F=sess=null;where='Your progress is kept in this browser.'};
+function signedIn(u){
+  if(me?.id===u?.id){me=u;return}
+  stop?.();stop=doc=null;busy=again=false;remote='';me=u;
+  if(u){
+    // progress made before signing in joins the account; another person's does not
+    let o=null;try{o=localStorage.getItem(OWNER)}catch{}
+    if(o&&o!==u.id){forget()}
+    store(OWNER,u.id);where='Opening your saved progress…';stop=follow(A.progress(u.id));
+  }else where='Your progress is kept in this browser.';
+  aAsk=false;badge();if(['today','account'].includes(view))render();
+}
+function badge(){
+  let b=$('#acct');if(!b){b=document.createElement('a');b.id='acct';b.href='#account';$('.top').append(b)}
+  b.className=me?'in':'';b.textContent=me?(me.name||me.email||'?')[0].toUpperCase():'Sign in';b.setAttribute('aria-label',me?'Your account':'Sign in');
+}
+const authSays=x=>({'auth/popup-closed-by-user':'','auth/cancelled-popup-request':'','auth/popup-blocked':'Your browser blocked the Google window. Allow pop-ups for this site and try again.','auth/network-request-failed':'There is no internet connection. Try again in a moment.','auth/user-mismatch':'That is a different Google account. Choose the one you are signed in with.'})[x?.code]??'That did not work. Try again in a moment.';
+async function accounts(){
+  if(!SITE||!window.FIREBASE)return;badge();
+  try{A=await import('./account.js');A.watch(signedIn);if(view==='account')render()}catch{aMsg='Sign-in could not be loaded. Check your connection and reload the page.';if(view==='account')render()}
 }
 
 /* ---------- speech ---------- */
@@ -99,7 +127,7 @@ V.today=()=>{
   ${weakest().length?`<section class="wrap sec" style="padding-top:0"><h2>Your weakest chapters</h2>${strength(weakest().slice(0,3))}</section>`:''}
   ${weak.length?`<section class="wrap sec" style="padding-top:0"><h2>Words you miss most</h2><ul class="weak">${weak.map(c=>`<li><b>${c.f}</b> <span class="mute">${c.m}</span></li>`).join('')}</ul></section>`:''}
   <footer class="note"><div class="wrap"><p id="where">${where}</p><p>${SITE?'For learning the language of medicine, not for medical advice. The answers and explanations were written with AI and no teacher has checked them, so compare doubtful ones with your textbook.':'Content follows your Medical English Study Guides I and II. The guides have no answer key, so Claude wrote the answers and explanations: check doubtful ones against your class notes.'} Skeleton drawing: LadyofHats, Wikimedia Commons, public domain. The other figures name their authors on their own pages.</p>
-  <details class="move"><summary>Move progress to another device</summary><p>Copy your progress code here, then paste it on the other device. Nothing you already have there is lost.</p><div class="acts"><button class="btn" id="mvc">Copy progress code</button></div><textarea id="mvt" rows="3" aria-label="Progress code" placeholder="Paste a progress code" spellcheck="false"></textarea><div class="acts"><button class="btn" id="mva">Add this progress</button></div><p id="mvm" role="status"></p></details></div></footer>`;
+  ${SITE&&window.FIREBASE&&!me?'<p><a href="#account">Sign in with Google</a> to keep your progress on all your devices.</p>':''}<details class="move"><summary>Move progress to another device</summary><p>Copy your progress code here, then paste it on the other device. Nothing you already have there is lost.</p><div class="acts"><button class="btn" id="mvc">Copy progress code</button></div><textarea id="mvt" rows="3" aria-label="Progress code" placeholder="Paste a progress code" spellcheck="false"></textarea><div class="acts"><button class="btn" id="mva">Add this progress</button></div><p id="mvm" role="status"></p></details></div></footer>`;
   $('#mvc').onclick=async()=>{const j=JSON.stringify(S);try{await navigator.clipboard.writeText(j);$('#mvm').textContent='Copied. Paste it on the other device.'}catch{$('#mvt').value=j;$('#mvt').select();$('#mvm').textContent='Copy the selected code, then paste it on the other device.'}};
   $('#mva').onclick=()=>{let j;try{j=JSON.parse($('#mvt').value)}catch{}
     const n=j&&typeof j==='object'?Object.keys(at).reduce((n,k)=>n+Object.values(j[k]||{}).filter(Array.isArray).length,0):0;
@@ -476,6 +504,26 @@ V.chapter=()=>{
   thumbs();wireDecks();wireSets();wireDrill();$('#bw').onclick=()=>{bCh=arg;cur=null;location.hash='builder'};
 };
 
+/* ---------- account ---------- */
+V.account=()=>{
+  if(!SITE||!window.FIREBASE){location.hash='today';return}
+  const msg=`<p id="am" role="status">${esc(aMsg)}</p>`;
+  main.innerHTML=`<section class="stage"><div class="wrap acc">${me?`<h1>Your account</h1><p>${me.name?`${esc(me.name)}<br>`:''}<span class="mute">${esc(me.email)}</span></p><p class="mute" id="where">${where}</p>
+    <div class="acts"><button class="btn go" id="out">Sign out</button></div>${msg}
+    ${aAsk?`<div class="fb no"><b>Delete your account and all saved progress?</b> This cannot be undone. Google will ask you to confirm who you are.</div><div class="acts"><button class="btn go" id="yes">Delete everything</button><button class="btn" id="no">Keep my account</button></div>`:'<button class="link" id="del">Delete my account</button>'}`
+  :`<h1>Sign in</h1><p class="mute">Keep your progress on all your devices. What you have already done in this browser is added to your account.</p>
+    <button class="btn goog" id="gin" ${A?'':'disabled'}><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Sign in with Google</button>${msg}
+    <p class="small mute">The site stores your name, email address and study progress with Google Firebase, only to keep your progress. You can delete them here at any time. You can also study without signing in.</p>`}</div></section>`;
+  const say=t=>{aMsg=t;const e=$('#am');if(e)e.textContent=t},tap=(id,g)=>{const b=$('#'+id);if(b)b.onclick=()=>g(b)};
+  tap('gin',async b=>{say('');b.disabled=true;try{await A.signIn();aMsg=''}catch(x){say(authSays(x))}b.disabled=false});
+  tap('out',async b=>{say('Saving your progress…');b.disabled=true;
+    try{if(doc&&JSON.stringify(S)!==remote)await Promise.race([doc.set({json:JSON.stringify(S)}),new Promise((_,no)=>setTimeout(no,8000))]);else if(!doc)throw 0;
+      forget();aMsg='';await A.signOut()}catch{say('Your latest progress could not be saved, so you are still signed in. Check your connection and try again.');b.disabled=false}});
+  tap('del',()=>{aAsk=true;aMsg='';V.account()});tap('no',()=>{aAsk=false;V.account()});
+  tap('yes',async b=>{b.disabled=true;try{await A.confirmUser()}catch(x){say(authSays(x));b.disabled=false;return}
+    const u=me;forget();try{await A.remove();aMsg='Your account and saved progress are deleted.'}catch{aMsg='Deleting did not finish. Try again in a moment.';if(me===u){store(OWNER,u.id);stop=follow(A.progress(u.id))}}aAsk=false;V.account()});
+};
+
 /* ---------- glossary ---------- */
 let term='',gDeck='all';
 V.glossary=()=>{
@@ -511,6 +559,7 @@ hot?.snapshot?.(()=>({Q,E,F,qCh,deckId,flip,term}));
 const boot=d=>{if(d?.Q?.list?.[0]?.r)Q=d.Q;if(d?.E?.list)E=d.E;if(d?.F&&figBy[d.F.id])F=d.F;if(d?.qCh)qCh=d.qCh;if(d?.deckId)deckId=d.deckId;flip=!!d?.flip;term=d?.term||'';route()};
 hot?.ready?hot.ready(boot):boot(hot?.data);
 fetch('skeleton.svg').then(r=>r.ok?r.text():Promise.reject()).then(t=>{skel=t;if(!['cards','builder','glossary'].includes(view)){main.innerHTML='';render()}}).catch(()=>{});
+accounts();
 if(SITE&&window.speechSynthesis){
   const all=()=>speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang)),voice=()=>{const v=all();return v.find(x=>/^en.GB/i.test(x.lang)&&x.localService)||v.find(x=>/^en.(GB|US)/i.test(x.lang))||v[0]};
   tts={speak:(t,o)=>new Promise(done=>{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t),v=voice();u.lang=v?.lang||'en-GB';if(v)u.voice=v;u.rate=o.rate;u.onend=u.onerror=done;speechSynthesis.speak(u)})};
