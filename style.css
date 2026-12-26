@@ -308,7 +308,7 @@ form.ty{display:flex;gap:10px}
 .jtry{display:flex;gap:5px;transform-origin:left}.jtry i{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--suf)}.jtry .on{background:var(--suf)}
 .jcred{font-size:15px;font-weight:500;color:var(--vow);white-space:nowrap;transform-origin:left}
 .jmid{display:grid;justify-items:center;gap:3px}
-.jscore{font:400 clamp(21px,3vw,28px)/1 var(--serif);white-space:nowrap}.jscore b{display:inline-block;transform-origin:0 75%;font-weight:400;font-size:clamp(50px,7vw,68px);line-height:.95;color:var(--suf);font-variant-numeric:tabular-nums}
+.jscore{display:flex;align-items:center;gap:.32em;font:400 clamp(21px,3vw,28px)/1 var(--serif);white-space:nowrap}.jscore b{display:inline-block;position:relative;top:.07em;transform-origin:0 75%;font-weight:400;font-size:clamp(50px,7vw,68px);line-height:.95;color:var(--suf);font-variant-numeric:tabular-nums}
 .jbest{display:flex;align-items:center;gap:8px;font-size:13px;line-height:1.1;color:var(--mute);white-space:nowrap}.jbest i{width:84px;height:5px;border-radius:5px;background:color-mix(in srgb,var(--ink) 14%,transparent);overflow:hidden}.jbest u{display:block;height:100%;width:0;border-radius:5px;background:var(--suf);transition:width .2s}
 .jbest.won{color:var(--ok);font-weight:600}.jbest.won u{background:var(--ok)}
 .jq{text-align:center;max-width:560px}.jq small{color:var(--mute);font-size:14px}
