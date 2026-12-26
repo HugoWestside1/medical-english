@@ -32,11 +32,14 @@ const wordHTML=w=>`<div class="word">${w.parts.map(p=>`<span class="${p.k}"><b>$
    c: card key -> [interval days, due day, time, times seen, lapses]
    q: quiz id -> [best, total, time]   w: word id -> [right 0/1, time]   b: bone+mode -> [right 0/1, time]
    a: 'set:question' -> [right 0/1, time]   l: 'figure:label' -> [right 0/1, time]   f: 'figure:mode' -> [best, total, time]
-   x: exam -> [right, total, seconds, time] */
+   x: exam -> [right, total, seconds, time]
+   j: card key, in the jumping game -> [right 0/1, time]   g: 'jump:chapter' -> [best score, words right, time], the higher score wins
+   k: card key -> [mastered, so left out of the jumping game 0/1, time]   m: no longer used (credits once shared by all jumping games)
+   s: 'jump:chapter' -> the game in progress: [score, words done (0: no game), right, perfect landings in a row, most in a row, credits earned, score to beat, time, credits] */
 // SITE: the copy that runs on its own website (its index.html sets window.SITE) instead of on claude.ai
 const LS='medical-english-v1';
-const blank=()=>({c:{},q:{},w:{},b:{},a:{},l:{},f:{},x:{}});
-const at={c:2,q:2,w:1,b:1,a:1,l:1,f:2,x:3};
+const blank=()=>({c:{},q:{},w:{},b:{},a:{},l:{},f:{},x:{},j:{},g:{},k:{},m:{},s:{}});
+const at={c:2,q:2,w:1,b:1,a:1,l:1,f:2,x:3,j:1,g:0,k:1,m:1,s:7};
 let S=blank();
 const merge=(a,b)=>{const o=blank();for(const k in o){Object.assign(o[k],a?.[k]);for(const [i,v] of Object.entries(b?.[k]||{}))if(Array.isArray(v)&&(!o[k][i]||v[at[k]]>o[k][i][at[k]]))o[k][i]=v.map(Number)}return o};
 try{S=merge(S,JSON.parse(localStorage.getItem(LS)))}catch{}
@@ -123,6 +126,7 @@ V.today=()=>{
     <p>${w.def[0].toUpperCase()+w.def.slice(1)} ${sayBtn(w.id)}</p>
     <div class="acts"><button class="btn go" id="start">${due?'Review '+plural(due,'card'):fresh?'Start with 10 cards':'Learn 10 new cards'}</button><a class="btn" href="#builder">Build words</a></div>
   </div><div class="fig" id="fig"></div></div></section>
+  <section class="wrap sec" style="padding-bottom:0"><a class="wide jlink" href="#jump"><span class="n">Word jump</span><span class="small mute">A jumping game: hold, let go and land on the right word</span></a></section>
   <section class="wrap sec"><h2>Chapters</h2><ul class="decks">${CHAPTERS.map(c=>{const t=tally(c.id),D=cards.filter(x=>x.deck.ch===c.id),k=D.filter(x=>!isNew(x)).length,u=D.filter(isDue).length;return `<li><a href="#ch-${c.id}"><span class="n">${c.name}</span><span class="small mute">${u?plural(u,'card')+' due':t.n||k?Math.round((k+t.r)/(D.length+t.t)*100)+'%':'New'}</span><span class="small mute">${c.src}</span><span class="bar"><i style="width:${(k+t.r)/(D.length+t.t)*100}%"></i></span></a></li>`}).join('')}</ul></section>
   ${weakest().length?`<section class="wrap sec" style="padding-top:0"><h2>Your weakest chapters</h2>${strength(weakest().slice(0,3))}</section>`:''}
   ${weak.length?`<section class="wrap sec" style="padding-top:0"><h2>Words you miss most</h2><ul class="weak">${weak.map(c=>`<li><b>${c.f}</b> <span class="mute">${c.m}</span></li>`).join('')}</ul></section>`:''}
@@ -493,6 +497,51 @@ V.exam=()=>{
   const tick=()=>{const s=leftS(),c=$('#clk');if(!s)return endExam();if(c){c.textContent=mmss(s);c.classList.toggle('low',s<=60)}};tick();clock=setInterval(tick,500);
 };
 
+/* ---------- jumping game ---------- */
+let J=null,jOpen=false,jCh='all',jEnd=null,jSound=true;
+try{jSound=localStorage.getItem('medical-english-sound')!=='off'}catch{}
+// words missed in the cards come up more often, then new ones; words missed or marked Review again in the game have their own turns (again)
+const jWeight=c=>{const j=S.j[c.key],s=st(c);return s?.[4]>0&&s[0]<7?6:j?1:3};
+const jKnown=c=>S.k[c.key]?.[0]===1,jAgain=c=>S.j[c.key]?.[0]===0,jWas=new Map,jCredits=g=>g?g[8]??S.m.credits?.[0]??0:0;
+const jSaved=ch=>S.s['jump:'+ch]?.[1]>0?S.s['jump:'+ch]:null;let jPick=false;
+function jRecord(c,ok){
+  S.j[c.key]=[ok?1:0,Date.now()];
+  if(!ok){const s=st(c);S.c[c.key]=[0,today(),Date.now(),(s?.[3]||0)+1,(s?.[4]||0)+1]} // back in today's cards
+  save();
+}
+V.jump=()=>{
+  J?.stop();J=null;
+  if(!jPick&&!jEnd){const l=['all',...CHAPTERS.map(c=>c.id)].filter(jSaved).sort((a,b)=>jSaved(b)[7]-jSaved(a)[7]);if(l.length)jCh=l[0]} // open on the latest saved game
+  const best=S.g['jump:'+jCh],game=jSaved(jCh),r=jEnd,mine=cards.filter(c=>jCh==='all'||c.deck.ch===jCh),known=mine.filter(jKnown),left=mine.length-known.length;
+  main.innerHTML=`<section class="jump" id="jb"><div class="jmenu"><div class="jfig"><canvas id="jp" width="600" height="380" aria-hidden="true"></canvas></div>
+  ${r?`<h1 class="jbig"><b>${r.score}</b> ${r.score===1?'point':'points'}${r.record?', a new best':''}</h1><p class="mute">${r.right} of ${plural(r.words,'word')} right the first time${r.best>1?`, ${r.best} perfect landings in a row`:''}.</p>
+  ${r.missed.length?`<div class="jmiss"><h2>Look at these again</h2><ul class="miss">${r.missed.map(c=>`<li><b>${c.f}</b> ${c.m} ${sayBtn(spoken(c.f))}</li>`).join('')}</ul></div>`:''}`
+  :game?`<h1>Word jump</h1><p>You have a saved game: ${plural(game[0],'point')} and ${plural(jCredits(game),'credit')} after ${plural(game[1],'word')}.</p>`
+  :`<h1>Word jump</h1><p>Tap the right word, then hold anywhere on the screen and let go to jump. The longer you hold, the farther you go.</p><p class="mute">You have three jumps for each word. A perfect landing in the middle earns extra points and a credit, and a credit buys one more jump in the same game. It goes on until your jumps and credits run out.</p>`}
+  <select id="jc" aria-label="Chapter"><option value="all">All chapters</option>${CHAPTERS.map(c=>`<option value="${c.id}">${c.name}</option>`).join('')}</select>
+  <div class="acts">${game?`<button class="btn go" id="jco" ${left?'':'disabled'}>Continue</button>`:''}<button class="btn ${game?'':'go'}" id="jgo" ${left?'':'disabled'}>${game?'New game':r?'Play again':'Play'}</button><button class="btn" id="jso" aria-pressed="${jSound}">Sound ${jSound?'on':'off'}</button></div>
+  ${left?'':'<p>You have mastered every word here. Put one back to play.</p>'}${best?`<p class="small mute">Best score here: ${best[0]}</p>`:''}
+  ${known.length?`<details class="jknown" ${jOpen?'open':''}><summary>Mastered words: ${known.length}</summary><p class="small mute">These stay out of the game.</p><ul class="miss">${known.map(c=>`<li><span><b>${c.f}</b> ${c.m}</span><button class="btn" data-back="${esc(c.key)}" aria-label="Put back ${esc(c.f)}">Put back</button></li>`).join('')}</ul></details>`:''}</div></section>`;
+  JUMP.scene($('#jp'));
+  const c=$('#jc');c.value=jCh;c.onchange=()=>{jCh=c.value;jPick=true;jEnd=null;V.jump();$('#jc').focus()};
+  const kd=$('.jknown');if(kd)kd.ontoggle=()=>{jOpen=kd.open};
+  main.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>{S.k[b.dataset.back]=[0,Date.now()];save();const y=scrollY;V.jump();scrollTo(0,y)});
+  $('#jso').onclick=()=>{jSound=!jSound;try{localStorage.setItem('medical-english-sound',jSound?'on':'off')}catch{}$('#jso').textContent='Sound '+(jSound?'on':'off');$('#jso').setAttribute('aria-pressed',jSound)};
+  const play=from=>{
+    JUMP.wake();jEnd=null;const ch=jCh,b=$('#jb'),k='jump:'+ch,was=from?from[6]:S.g[k]?.[0]||0;let saved=!!from; // saved: the stored game is this one
+    const keep=(g,on)=>{if(g&&g.score>(S.g[k]?.[0]||0))S.g[k]=[g.score,g.right,Date.now()];S.s[k]=on?[g.score,g.turn,g.right,g.streak,g.best,g.earned,was,Date.now(),g.credits]:[0,0,0,0,0,0,0,Date.now(),0];save()};
+    const menu=()=>{J=null;if(view==='jump'){V.jump();scrollTo(0,0);($('#jco')||$('#jgo')).focus({preventScroll:true})}};
+    J=JUMP.mount(b,{cards:cards.filter(c=>ch==='all'||c.deck.ch===ch),all:cards,sound:jSound,weight:jWeight,again:jAgain,known:jKnown,credits:jCredits(from),best:was,
+      from:from&&{score:from[0],turn:from[1],right:from[2],streak:from[3],best:from[4],earned:from[5]},
+      onCredits:n=>{const g=S.s[k];if(saved&&g?.[1]>0){S.s[k]=[...g.slice(0,7),Date.now(),n];save()}},onWord:jRecord,
+      onRepeat:(c,on)=>{if(on)jWas.set(c.key,S.j[c.key]?.[0]??1);S.j[c.key]=[on?0:jWas.get(c.key)??1,Date.now()];save()},
+      onKnow:(c,on)=>{S.k[c.key]=[on?1:0,Date.now()];save()},
+      onSave:g=>{saved=true;keep(g,!!g)},onQuit:menu,onEnd:r=>{r.record=r.score>was;keep(r,false);jEnd=r;menu()}});
+    const q=document.createElement('button');q.className='link jquit';q.textContent='Pause';q.onclick=()=>J?.pause();b.append(q);
+  };
+  $('#jgo').onclick=()=>play(null);if($('#jco'))$('#jco').onclick=()=>play(jSaved(jCh));
+};
+
 /* ---------- chapter page ---------- */
 const deckRow=d=>{const n=d.list.length,k=d.list.filter(c=>!isNew(c)).length,u=d.list.filter(isDue).length;return `<li><button data-deck="${d.id}"><span class="n">${d.name}</span><span class="small mute">${u?u+' due':k?k+' of '+n:plural(n,'card')}</span><span class="small mute">${d.part}</span><span class="bar"><i style="width:${k/n*100}%"></i></span></button></li>`};
 const wireDecks=()=>main.querySelectorAll('[data-deck]').forEach(b=>b.onclick=()=>{deckId=b.dataset.deck;sess=null;location.hash='cards'});
@@ -541,7 +590,7 @@ let view='today',arg='';
 const TAB={skeleton:'figures',exam:'quiz',chapter:'today'};
 function render(){V[view]();const t='#'+(TAB[view]||view);document.querySelectorAll('#nav a').forEach(a=>a.hash===t?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))}
 function route(){
-  const h=location.hash.slice(1),[p,x]=[h.slice(0,h.indexOf('-')),h.slice(h.indexOf('-')+1)];clearInterval(clock);
+  const h=location.hash.slice(1),[p,x]=[h.slice(0,h.indexOf('-')),h.slice(h.indexOf('-')+1)];clearInterval(clock);if(h!=='jump'){J?.stop();J=null;jEnd=null}
   if(p==='fig'&&figBy[x]){view='figures';arg=x}else if(p==='ch'&&chap[x]){view='chapter';arg=x}else{view=V[h]&&h!=='chapter'?h:'today';arg=''}
   if(view==='cards'&&sess&&!sess.q.length)sess=null;render();scrollTo(0,0)}
 addEventListener('hashchange',route);
@@ -558,7 +607,7 @@ const hot=window.claude?.hot;
 hot?.snapshot?.(()=>({Q,E,F,qCh,deckId,flip,term}));
 const boot=d=>{if(d?.Q?.list?.[0]?.r)Q=d.Q;if(d?.E?.list)E=d.E;if(d?.F&&figBy[d.F.id])F=d.F;if(d?.qCh)qCh=d.qCh;if(d?.deckId)deckId=d.deckId;flip=!!d?.flip;term=d?.term||'';route()};
 hot?.ready?hot.ready(boot):boot(hot?.data);
-fetch('skeleton.svg').then(r=>r.ok?r.text():Promise.reject()).then(t=>{skel=t;if(!['cards','builder','glossary'].includes(view)){main.innerHTML='';render()}}).catch(()=>{});
+fetch('skeleton.svg').then(r=>r.ok?r.text():Promise.reject()).then(t=>{skel=t;if(!['cards','builder','glossary','jump'].includes(view)){main.innerHTML='';render()}}).catch(()=>{});
 accounts();
 if(SITE&&window.speechSynthesis){
   const all=()=>speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang)),voice=()=>{const v=all();return v.find(x=>/^en.GB/i.test(x.lang)&&x.localService)||v.find(x=>/^en.(GB|US)/i.test(x.lang))||v[0]};

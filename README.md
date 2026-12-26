@@ -1,6 +1,6 @@
 # Medical English
 
-A free study app for the language of medicine: flashcards with spaced repetition, a word builder, anatomy figures to label, quizzes with matching and typed answers, a timed exam and a searchable glossary.
+A free study app for the language of medicine: flashcards with spaced repetition, a word builder, anatomy figures to label, quizzes with matching and typed answers, a jumping game, a timed exam and a searchable glossary.
 
 It is a plain static website with no build step and no tracking. Progress is kept in each visitor's own browser, or in their account when they sign in.
 
@@ -15,6 +15,7 @@ The address is then `https://<your user name>.github.io/medical-english/`.
 
 - `data.js` and `content/`: cards, words and questions, one file per chapter
 - `figures.js` and `figures/`: the drawings and the position of each label
+- `jump.js`: the jumping game
 - `app.js`, `style.css`: the app
 
 Visitors' saved progress depends on the order of questions and labels, so add new ones at the end of their list.
