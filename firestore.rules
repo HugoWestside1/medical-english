@@ -1,8 +1,41 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // study progress: private to its owner
     match /users/{uid} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
+
+    // ranking of the jumping game: public nicknames and best scores, one entry per player
+    match /players/{uid} {
+      function own() { return request.auth != null && request.auth.uid == uid; }
+      // weeks start on Monday, 00:00 UTC
+      function week() { return (request.time.toMillis() / 86400000 + 3) / 7; }
+      function weekStart() { return (week() * 7 - 3) * 86400000; }
+      // n words can bring at most 2 + 4 + 6 + ... + 2n points
+      function possible(score, words) {
+        return score is int && words is int && words >= 0 && words <= 20000
+          && score >= 0 && score < 10000000 && score <= words * (words + 1);
+      }
+      function valid(d) {
+        return d.keys().hasOnly(['name', 'all', 'allWords', 'week', 'score', 'words', 'key', 'at'])
+          && d.name is string && d.name.matches('[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N} _.-]{1,19}')
+          && possible(d.all, d.allWords) && possible(d.score, d.words) && d.score <= d.all
+          && d.week == week() && d.words * 1000 <= request.time.toMillis() - weekStart()
+          && d.key == d.week * 10000000 + d.score
+          && d.at == request.time;
+      }
+      // scores only go up
+      function higher(d, old) {
+        return d.all >= old.all && (d.week != old.week || d.score >= old.score);
+      }
+      allow get: if true;
+      allow list: if request.query.limit <= 20;
+      allow create: if own() && valid(request.resource.data) && !blocked();
+      allow update: if own() && valid(request.resource.data) && higher(request.resource.data, resource.data) && !blocked();
+      allow delete: if own();
+      function blocked() { return exists(/databases/$(database)/documents/blocked/$(uid)); }
+    }
+    // blocked/<player id> keeps a player out of the ranking; add these by hand in the Firebase console
   }
 }

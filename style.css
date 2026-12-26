@@ -333,3 +333,15 @@ form.ty{display:flex;gap:10px}
 .jbig b{display:block;font-weight:400;font-size:clamp(76px,16vw,112px);line-height:.95;color:var(--suf)}
 .jout div{flex-wrap:nowrap}.jout .btn{flex:0 1 200px;padding:0 12px;white-space:nowrap}
 .jout .link{justify-self:center;min-height:36px;margin:-6px 0 -8px}.jout em{font-style:normal;font-weight:600}.jmiss ul{max-height:340px;overflow-y:auto}
+
+/* ranking */
+.rank{width:100%;margin-top:26px;padding-top:24px;border-top:1px solid color-mix(in srgb,var(--ink) 14%,transparent);display:grid;gap:12px;text-align:left}
+.rank h2{font-size:26px}.jmenu .rank p{max-width:none}
+.ranks{list-style:none;margin:0;padding:0}
+.ranks li{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:10px 12px;border-radius:14px}
+.ranks li+li{margin-top:2px}.ranks .mine{background:var(--bg)}
+.ranks .pl{font:400 20px/1 var(--serif);color:var(--mute);font-variant-numeric:tabular-nums}.ranks li:first-child .pl{color:var(--suf)}
+.ranks .nm{overflow-wrap:anywhere}.ranks small{font-size:13px;color:var(--suf);font-weight:500;margin-left:4px}
+.ranks b{font:400 22px/1 var(--serif);font-variant-numeric:tabular-nums;color:var(--suf)}
+.rank>.btn{justify-self:start}.rform{display:grid;gap:8px}.rform label{font-weight:500}.rform div{display:flex;flex-wrap:wrap;gap:8px}.rform input{flex:1 1 180px;width:auto}
+.rmsg:empty{display:none}

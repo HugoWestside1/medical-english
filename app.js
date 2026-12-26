@@ -35,11 +35,12 @@ const wordHTML=w=>`<div class="word">${w.parts.map(p=>`<span class="${p.k}"><b>$
    x: exam -> [right, total, seconds, time]
    j: card key, in the jumping game -> [right 0/1, time]   g: 'jump:chapter' -> [best score, words right, time], the higher score wins
    k: card key -> [mastered, so left out of the jumping game 0/1, time]   m: no longer used (credits once shared by all jumping games)
-   s: 'jump:chapter' -> the game in progress: [score, words done (0: no game), right, perfect landings in a row, most in a row, credits earned, score to beat, time, credits] */
+   s: 'jump:chapter' -> the game in progress: [score, words done (0: no game), right, perfect landings in a row, most in a row, credits earned, score to beat, time, credits, time it was started]
+   r: 'all' or number of the week -> [best score of one jumping game, words in that game, time], for the ranking on the public site */
 // SITE: the copy that runs on its own website (its index.html sets window.SITE) instead of on claude.ai
 const LS='medical-english-v1';
-const blank=()=>({c:{},q:{},w:{},b:{},a:{},l:{},f:{},x:{},j:{},g:{},k:{},m:{},s:{}});
-const at={c:2,q:2,w:1,b:1,a:1,l:1,f:2,x:3,j:1,g:0,k:1,m:1,s:7};
+const blank=()=>({c:{},q:{},w:{},b:{},a:{},l:{},f:{},x:{},j:{},g:{},k:{},m:{},s:{},r:{}});
+const at={c:2,q:2,w:1,b:1,a:1,l:1,f:2,x:3,j:1,g:0,k:1,m:1,s:7,r:0};
 let S=blank();
 const merge=(a,b)=>{const o=blank();for(const k in o){Object.assign(o[k],a?.[k]);for(const [i,v] of Object.entries(b?.[k]||{}))if(Array.isArray(v)&&(!o[k][i]||v[at[k]]>o[k][i][at[k]]))o[k][i]=v.map(Number)}return o};
 try{S=merge(S,JSON.parse(localStorage.getItem(LS)))}catch{}
@@ -73,17 +74,17 @@ function follow(d){
 /* ---------- sign-in, only on the public site ---------- */
 let A=null,me=null,stop=null,aMsg='',aAsk=false; // A: account.js, me: {id, name, email}
 const OWNER='medical-english-owner',store=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}};
-const forget=()=>{clearTimeout(timer);stop?.();stop=doc=null;busy=again=false;remote='';S=blank();store(LS);store(OWNER);Q=E=F=sess=null;where='Your progress is kept in this browser.'};
+const forget=()=>{clearTimeout(timer);stop?.();stop=doc=null;busy=again=false;remote='';S=blank();R.me=undefined;store(LS);store(OWNER);Q=E=F=sess=null;where='Your progress is kept in this browser.'};
 function signedIn(u){
   if(me?.id===u?.id){me=u;return}
-  stop?.();stop=doc=null;busy=again=false;remote='';me=u;
+  stop?.();stop=doc=null;busy=again=false;remote='';me=u;R.me=undefined;R.form=false;
   if(u){
     // progress made before signing in joins the account; another person's does not
     let o=null;try{o=localStorage.getItem(OWNER)}catch{}
     if(o&&o!==u.id){forget()}
     store(OWNER,u.id);where='Opening your saved progress…';stop=follow(A.progress(u.id));
   }else where='Your progress is kept in this browser.';
-  aAsk=false;badge();if(['today','account'].includes(view))render();
+  aAsk=false;badge();if(['today','account'].includes(view))render();else if(view==='jump'&&!J)board();
 }
 function badge(){
   let b=$('#acct');if(!b){b=document.createElement('a');b.id='acct';b.href='#account';$('.top').append(b)}
@@ -92,7 +93,7 @@ function badge(){
 const authSays=x=>({'auth/popup-closed-by-user':'','auth/cancelled-popup-request':'','auth/popup-blocked':'Your browser blocked the Google window. Allow pop-ups for this site and try again.','auth/network-request-failed':'There is no internet connection. Try again in a moment.','auth/user-mismatch':'That is a different Google account. Choose the one you are signed in with.'})[x?.code]??'That did not work. Try again in a moment.';
 async function accounts(){
   if(!SITE||!window.FIREBASE)return;badge();
-  try{A=await import('./account.js');A.watch(signedIn);if(view==='account')render()}catch{aMsg='Sign-in could not be loaded. Check your connection and reload the page.';if(view==='account')render()}
+  try{A=await import('./account.js');A.watch(signedIn);if(view==='account')render();else if(view==='jump'&&!J)board()}catch{aMsg='Sign-in could not be loaded. Check your connection and reload the page.';if(view==='account')render()}
 }
 
 /* ---------- speech ---------- */
@@ -509,6 +510,60 @@ function jRecord(c,ok){
   if(!ok){const s=st(c);S.c[c.key]=[0,today(),Date.now(),(s?.[3]||0)+1,(s?.[4]||0)+1]} // back in today's cards
   save();
 }
+/* ---------- ranking, only on the public site ----------
+   A game counts in the week in which it was started. Weeks begin on Monday, 00:00 UTC. */
+const R={me:undefined,tab:'week',form:false,msg:'',lists:{},busy:false}; // me: own entry, null: not in the ranking, undefined: not known yet
+const weekOf=t=>Math.floor((Math.floor(t/864e5)+3)/7);
+const wordsFor=n=>Math.ceil((Math.sqrt(1+4*n)-1)/2); // fewest words that can bring n points
+function rankNote(score,words,start){
+  const w=weekOf(Date.now());for(const k of weekOf(start)===w?['all',w]:['all'])if(score>(S.r[k]?.[0]||0))S.r[k]=[score,words,Date.now()];
+}
+function myBest(){ // for the entry: the best of this browser, the account and the entry itself
+  const w=weekOf(Date.now()),o=R.me,top=l=>l.filter(Boolean).reduce((a,b)=>b[0]>a[0]?b:a,[0,0]);
+  const old=Object.entries(S.g).filter(([k])=>k.startsWith('jump:')).map(([,v])=>[v[0],Math.max(v[1],wordsFor(v[0]))]); // from before the ranking
+  const wk=top([S.r[w],o?.week===w&&[o.score,o.words]]),all=top([S.r.all,o&&[o.all,o.allWords],wk,...old]);
+  return {all:all[0],allWords:all[1],week:w,score:wk[0],words:wk[1]};
+}
+async function rankSend(name=R.me?.name){
+  if(!A||!me||!name)return;
+  const v={name,...myBest()},o=R.me,id=me.id;
+  if(o&&o.name===name&&o.all===v.all&&(o.week===v.week&&o.score===v.score||!v.score&&o.week!==v.week))return;
+  await A.ranking.save(id,v);if(me?.id===id){R.me=v;R.lists={}}
+}
+const nick=/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _.-]{1,19}$/u;
+async function board(){
+  const e=$('#rank');if(!e||!SITE||!window.FIREBASE||!A)return;
+  const tab=R.tab,w=weekOf(Date.now()),key=tab==='week'?w:'all',who=me?.id;
+  try{
+    if(me&&R.me===undefined){const m=await A.ranking.mine(who);if(me?.id!==who)return;R.me=m}
+    if(R.me)await rankSend().catch(()=>{});
+    let l=R.lists[key];if(!l||Date.now()-l.t>60000)l=R.lists[key]={t:Date.now(),rows:await (tab==='week'?A.ranking.week(w):A.ranking.all())};
+    if($('#rank')&&R.tab===tab&&me?.id===who)drawBoard(l.rows.map(p=>({id:p.id,name:String(p.name),n:tab==='week'?p.score:p.all})));
+  }catch(x){const b=$('#rank');if(!b)return;
+    if(x?.code==='permission-denied'){b.hidden=true;return} // the database rules for the ranking are not in place
+    b.hidden=false;b.innerHTML='<h2>Ranking</h2><p class="mute">The ranking could not be loaded.</p><button class="btn" id="rre">Try again</button>';$('#rre').onclick=board}
+}
+function drawBoard(rows){
+  const b=$('#rank'),mine=me&&R.me?(R.tab==='week'?myBest().score:myBest().all):0,listed=rows.some(r=>r.id===me?.id),place=r=>rows.filter(q=>q.n>r.n).length+1,last=rows.length>=20?rows.at(-1).n:0;
+  const days=7-(Math.floor(Date.now()/864e5)+3)%7;
+  b.hidden=false;b.innerHTML=`<div class="row"><h2>Ranking</h2><div class="seg" role="group" aria-label="Ranking"><button data-r="week" aria-pressed="${R.tab==='week'}">This week</button><button data-r="all" aria-pressed="${R.tab==='all'}">All time</button></div></div>
+  ${!me?'<p><a href="#account">Sign in with Google</a> to join the ranking.</p>'
+  :R.form?`<form id="rf" class="rform"><label for="rn">Nickname</label><div><input type="text" id="rn" maxlength="20" autocomplete="off" spellcheck="false" value="${esc(R.me?.name||'')}"><button class="btn go">${R.me?'Save':'Join'}</button><button class="btn" type="button" id="rx">Cancel</button></div><p class="small mute">Everyone can see your nickname and best scores. Your Google name and email stay private.</p></form>`
+  :R.me?`<p class="small">Playing as <b>${esc(R.me.name)}</b> <button class="link" id="rj">Change nickname</button><button class="link" id="rl">Leave the ranking</button></p>`
+  :'<button class="btn" id="rj">Join the ranking</button>'}<p class="small rmsg" id="rmsg" role="status">${esc(R.msg)}</p>
+  ${rows.length?`<ol class="ranks">${rows.map(r=>`<li class="${r.id===me?.id?'mine':''}"><span class="pl">${place(r)}</span><span class="nm">${esc(r.name)}${r.id===me?.id?' <small>You</small>':''}</span><b>${r.n}</b></li>`).join('')}</ol>`:`<p class="mute">${R.tab==='week'?'Nobody has a score this week yet. The first place is free.':'Nobody is in the ranking yet.'}</p>`}
+  ${R.me&&!listed?`<p>${mine?`You have ${plural(mine,'point')}, ${last-mine+1} short of the top 20.`:R.tab==='week'?'You have no score this week yet. Start a new game to get one.':'Play a game to get a score.'}</p>`:''}
+  <p class="small mute">${R.tab==='week'?`Each player's best single game started this week. The list starts again on Monday, ${days===1?'tomorrow':'in '+days+' days'}.`:"Each player's best single game."}</p>`;
+  const say=t=>{R.msg=t;const m=$('#rmsg');if(m)m.textContent=t},again=()=>drawBoard(rows);
+  b.querySelectorAll('[data-r]').forEach(t=>t.onclick=()=>{R.tab=t.dataset.r;R.msg='';board().then(()=>$(`[data-r="${R.tab}"]`)?.focus({preventScroll:true}))});
+  if($('#rj'))$('#rj').onclick=()=>{R.form=true;R.msg='';again();$('#rn').focus()};
+  if($('#rx'))$('#rx').onclick=()=>{R.form=false;R.msg='';again();$('#rj').focus()};
+  if($('#rl'))$('#rl').onclick=async()=>{try{await A.ranking.leave(me.id);R.me=null;R.lists={};R.msg='You left the ranking. Your scores are still saved for you.';board()}catch{say('That did not work. Try again in a moment.')}};
+  if($('#rf'))$('#rf').onsubmit=async e=>{e.preventDefault();const n=$('#rn').value.trim().replace(/\s+/g,' ');
+    if(!nick.test(n))return say('Use 2 to 20 letters or numbers. Spaces, dots, hyphens and underscores are fine too.');
+    if(R.busy)return;R.busy=true;say('Saving…');
+    try{await rankSend(n);R.form=false;R.msg='';R.lists={};board()}catch{say('That did not work. Try again in a moment.')}R.busy=false};
+}
 V.jump=()=>{
   J?.stop();J=null;
   if(!jPick&&!jEnd){const l=['all',...CHAPTERS.map(c=>c.id)].filter(jSaved).sort((a,b)=>jSaved(b)[7]-jSaved(a)[7]);if(l.length)jCh=l[0]} // open on the latest saved game
@@ -521,19 +576,20 @@ V.jump=()=>{
   <select id="jc" aria-label="Chapter"><option value="all">All chapters</option>${CHAPTERS.map(c=>`<option value="${c.id}">${c.name}</option>`).join('')}</select>
   <div class="acts">${game?`<button class="btn go" id="jco" ${left?'':'disabled'}>Continue</button>`:''}<button class="btn ${game?'':'go'}" id="jgo" ${left?'':'disabled'}>${game?'New game':r?'Play again':'Play'}</button><button class="btn" id="jso" aria-pressed="${jSound}">Sound ${jSound?'on':'off'}</button></div>
   ${left?'':'<p>You have mastered every word here. Put one back to play.</p>'}${best?`<p class="small mute">Best score here: ${best[0]}</p>`:''}
-  ${known.length?`<details class="jknown" ${jOpen?'open':''}><summary>Mastered words: ${known.length}</summary><p class="small mute">These stay out of the game.</p><ul class="miss">${known.map(c=>`<li><span><b>${c.f}</b> ${c.m}</span><button class="btn" data-back="${esc(c.key)}" aria-label="Put back ${esc(c.f)}">Put back</button></li>`).join('')}</ul></details>`:''}</div></section>`;
+  ${known.length?`<details class="jknown" ${jOpen?'open':''}><summary>Mastered words: ${known.length}</summary><p class="small mute">These stay out of the game.</p><ul class="miss">${known.map(c=>`<li><span><b>${c.f}</b> ${c.m}</span><button class="btn" data-back="${esc(c.key)}" aria-label="Put back ${esc(c.f)}">Put back</button></li>`).join('')}</ul></details>`:''}<div class="rank" id="rank" hidden></div></div></section>`;
+  board();
   JUMP.scene($('#jp'));
   const c=$('#jc');c.value=jCh;c.onchange=()=>{jCh=c.value;jPick=true;jEnd=null;V.jump();$('#jc').focus()};
   const kd=$('.jknown');if(kd)kd.ontoggle=()=>{jOpen=kd.open};
   main.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>{S.k[b.dataset.back]=[0,Date.now()];save();const y=scrollY;V.jump();scrollTo(0,y)});
   $('#jso').onclick=()=>{jSound=!jSound;try{localStorage.setItem('medical-english-sound',jSound?'on':'off')}catch{}$('#jso').textContent='Sound '+(jSound?'on':'off');$('#jso').setAttribute('aria-pressed',jSound)};
   const play=from=>{
-    JUMP.wake();jEnd=null;const ch=jCh,b=$('#jb'),k='jump:'+ch,was=from?from[6]:S.g[k]?.[0]||0;let saved=!!from; // saved: the stored game is this one
-    const keep=(g,on)=>{if(g&&g.score>(S.g[k]?.[0]||0))S.g[k]=[g.score,g.right,Date.now()];S.s[k]=on?[g.score,g.turn,g.right,g.streak,g.best,g.earned,was,Date.now(),g.credits]:[0,0,0,0,0,0,0,Date.now(),0];save()};
+    JUMP.wake();jEnd=null;const ch=jCh,b=$('#jb'),k='jump:'+ch,was=from?from[6]:S.g[k]?.[0]||0;let saved=!!from;const t0=from?from[9]??from[7]:Date.now(); // saved: the stored game is this one
+    const keep=(g,on)=>{if(g)rankNote(g.score,g.turn??g.words,t0);if(g&&g.score>(S.g[k]?.[0]||0))S.g[k]=[g.score,g.right,Date.now()];S.s[k]=on?[g.score,g.turn,g.right,g.streak,g.best,g.earned,was,Date.now(),g.credits,t0]:[0,0,0,0,0,0,0,Date.now(),0,0];save()};
     const menu=()=>{J=null;if(view==='jump'){V.jump();scrollTo(0,0);($('#jco')||$('#jgo')).focus({preventScroll:true})}};
     J=JUMP.mount(b,{cards:cards.filter(c=>ch==='all'||c.deck.ch===ch),all:cards,sound:jSound,weight:jWeight,again:jAgain,known:jKnown,credits:jCredits(from),best:was,
       from:from&&{score:from[0],turn:from[1],right:from[2],streak:from[3],best:from[4],earned:from[5]},
-      onCredits:n=>{const g=S.s[k];if(saved&&g?.[1]>0){S.s[k]=[...g.slice(0,7),Date.now(),n];save()}},onWord:jRecord,
+      onCredits:n=>{const g=S.s[k];if(saved&&g?.[1]>0){S.s[k]=[...g.slice(0,7),Date.now(),n,t0];save()}},onWord:jRecord,
       onRepeat:(c,on)=>{if(on)jWas.set(c.key,S.j[c.key]?.[0]??1);S.j[c.key]=[on?0:jWas.get(c.key)??1,Date.now()];save()},
       onKnow:(c,on)=>{S.k[c.key]=[on?1:0,Date.now()];save()},
       onSave:g=>{saved=true;keep(g,!!g)},onQuit:menu,onEnd:r=>{r.record=r.score>was;keep(r,false);jEnd=r;menu()}});
@@ -562,7 +618,7 @@ V.account=()=>{
     ${aAsk?`<div class="fb no"><b>Delete your account and all saved progress?</b> This cannot be undone. Google will ask you to confirm who you are.</div><div class="acts"><button class="btn go" id="yes">Delete everything</button><button class="btn" id="no">Keep my account</button></div>`:'<button class="link" id="del">Delete my account</button>'}`
   :`<h1>Sign in</h1><p class="mute">Keep your progress on all your devices. What you have already done in this browser is added to your account.</p>
     <button class="btn goog" id="gin" ${A?'':'disabled'}><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Sign in with Google</button>${msg}
-    <p class="small mute">The site stores your name, email address and study progress with Google Firebase, only to keep your progress. You can delete them here at any time. You can also study without signing in.</p>`}</div></section>`;
+    <p class="small mute">The site stores your name, email address and study progress with Google Firebase, only to keep your progress. You can delete them here at any time. If you join the ranking of the jumping game, everyone can see your nickname and best scores there, never your Google name or email address. You can also study without signing in.</p>`}</div></section>`;
   const say=t=>{aMsg=t;const e=$('#am');if(e)e.textContent=t},tap=(id,g)=>{const b=$('#'+id);if(b)b.onclick=()=>g(b)};
   tap('gin',async b=>{say('');b.disabled=true;try{await A.signIn();aMsg=''}catch(x){say(authSays(x))}b.disabled=false});
   tap('out',async b=>{say('Saving your progress…');b.disabled=true;

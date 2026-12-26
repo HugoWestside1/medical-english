@@ -24,6 +24,12 @@ Visitors' saved progress depends on the order of questions and labels, so add ne
 
 Google sign-in and saved progress use Firebase (Authentication and Firestore). `config.js` holds the project's public settings, `firestore.rules` the database rules, and `account.js` the code. `vendor/firebase.js` is the Firebase 13.5.1 SDK (Apache License 2.0), bundled with only the parts the site uses.
 
+## Ranking
+
+The jumping game has a weekly and an all-time ranking (Firestore collection `players`, one entry per player: nickname and best scores). Weeks begin on Monday, 00:00 UTC. `firestore.rules` rejects impossible scores, but scores are counted in the browser, so the ranking is not cheat-proof. The rules must be published in the Firebase console; until then the site leaves the ranking out.
+
+To remove someone, delete their entry in `players` in the Firebase console. To keep them out, also add a document with the same id to a collection named `blocked`.
+
 ## Credits
 
 The drawings come from Wikimedia Commons, with labels removed and colours changed. Each figure's page in the app names the author and links to the source and the licence. Drawings under CC BY-SA keep that licence. The skeleton is by LadyofHats (public domain). The long bone, joint, neuron and blood cell drawings were made for this app.
