@@ -21,7 +21,8 @@ export async function remove() {
 export function progress(id) {
   const d = fb.doc(db, 'users', id);
   return {
-    set: v => fb.setDoc(d, v),
+    // f gets the saved text (or undefined) and returns the new one; refused without a connection, so an old copy never replaces a newer one
+    change: f => fb.runTransaction(db, async t => { const s = await t.get(d); t.set(d, {json: f(s.data()?.json)}); }),
     onSnapshot: (on, fail) => fb.onSnapshot(d, {includeMetadataChanges: true}, s => {
       if (!s.metadata.hasPendingWrites) on({metadata: s.metadata, exists: s.exists(), data: () => s.data()});
     }, fail),

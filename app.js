@@ -44,15 +44,25 @@ const at={c:2,q:2,w:1,b:1,a:1,l:1,f:2,x:3,j:1,g:0,k:1,m:1,s:7,r:0};
 let S=blank();
 const merge=(a,b)=>{const o=blank();for(const k in o){Object.assign(o[k],a?.[k]);for(const [i,v] of Object.entries(b?.[k]||{}))if(Array.isArray(v)&&(!o[k][i]||v[at[k]]>o[k][i][at[k]]))o[k][i]=v.map(Number)}return o};
 try{S=merge(S,JSON.parse(localStorage.getItem(LS)))}catch{}
+// the same progress always gives the same text, whatever order it was made in; otherwise two open devices would keep correcting each other
+const pack=s=>JSON.stringify(Object.fromEntries(Object.entries(s).map(([k,v])=>[k,Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0))])));
+const read=j=>{try{return merge(blank(),JSON.parse(j))}catch{return blank()}};
 let doc=null,remote='',busy=false,again=false,timer,where='Your progress is kept in this browser.';
 const save=()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch{}clearTimeout(timer);timer=setTimeout(push,1200)};
 async function push(){
   if(!doc)return;if(busy){again=true;return}
-  const s=JSON.stringify(S);if(s===remote)return;
+  if(pack(S)===remote)return;
   const d=doc;busy=true; // the account can change while a save is under way
-  try{await d.set({json:s});if(d!==doc)return;remote=s;setWhere('Your progress is saved to your account, on every device.')}
+  try{const s=await put(d);if(d!==doc)return;remote=s;setWhere('Your progress is saved to your account, on every device.')}
   catch{if(d!==doc)return;setWhere('Saving to your account failed. Progress is kept in this browser and will be retried.');setTimeout(push,20000)}
   busy=false;if(again){again=false;push()}
+}
+// writes S to the saved document. Where the document can be updated in one step, what another device saved meanwhile is added first
+async function put(d){
+  let s=pack(S);
+  if(d.change)await d.change(j=>{if(d!==doc)throw Error('signed out');if(j)S=merge(S,JSON.parse(j));return s=pack(S)});
+  else await d.set({json:s});
+  return s;
 }
 const setWhere=t=>{where=t;const e=$('#where');if(e)e.textContent=t};
 async function connect(){
@@ -66,7 +76,7 @@ async function connect(){
 function follow(d){
     return d.onSnapshot(s=>{
       if(s.metadata?.fromCache)return;
-      if(s.exists){const j=s.data().json;if(j!==remote||!doc){remote=j;try{S=merge(S,JSON.parse(j))}catch{}try{localStorage.setItem(LS,JSON.stringify(S))}catch{}if(view==='today')render()}}
+      if(s.exists){const r=read(s.data().json),j=pack(r);if(j!==remote||!doc){remote=j;S=merge(S,r);try{localStorage.setItem(LS,JSON.stringify(S))}catch{}if(view==='today')render()}}
       doc=d;setWhere('Your progress is saved to your account, on every device.');push();
     },()=>setWhere('Your account could not be reached. Progress is kept in this browser.'));
 }
@@ -622,7 +632,7 @@ V.account=()=>{
   const say=t=>{aMsg=t;const e=$('#am');if(e)e.textContent=t},tap=(id,g)=>{const b=$('#'+id);if(b)b.onclick=()=>g(b)};
   tap('gin',async b=>{say('');b.disabled=true;try{await A.signIn();aMsg=''}catch(x){say(authSays(x))}b.disabled=false});
   tap('out',async b=>{say('Saving your progress…');b.disabled=true;
-    try{if(doc&&JSON.stringify(S)!==remote)await Promise.race([doc.set({json:JSON.stringify(S)}),new Promise((_,no)=>setTimeout(no,8000))]);else if(!doc)throw 0;
+    try{if(doc&&pack(S)!==remote)await Promise.race([put(doc),new Promise((_,no)=>setTimeout(no,8000))]);else if(!doc)throw 0;
       forget();aMsg='';await A.signOut()}catch{say('Your latest progress could not be saved, so you are still signed in. Check your connection and try again.');b.disabled=false}});
   tap('del',()=>{aAsk=true;aMsg='';V.account()});tap('no',()=>{aAsk=false;V.account()});
   tap('yes',async b=>{b.disabled=true;try{await A.confirmUser()}catch(x){say(authSays(x));b.disabled=false;return}
